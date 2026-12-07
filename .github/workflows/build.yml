@@ -87,7 +87,7 @@ jobs:
           rm -rf kernel/drivers/kernelsu
           ln -s ../KernelSU-Next/kernel kernel/drivers/kernelsu
 
-            - name: Add swap space for LTO link
+      - name: Add swap space for LTO link
         if: steps.check.outputs.skip != 'true'
         run: |
           sudo fallocate -l 8G /mnt/swapfile
