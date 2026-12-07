@@ -90,7 +90,7 @@ jobs:
       - name: Add swap space for LTO link
         if: steps.check.outputs.skip != 'true'
         run: |
-          sudo fallocate -l 8G /mnt/swapfile
+          sudo fallocate -l 16G /mnt/swapfile
           sudo chmod 600 /mnt/swapfile
           sudo mkswap /mnt/swapfile
           sudo swapon /mnt/swapfile
@@ -103,12 +103,11 @@ jobs:
           cd kernel
           MAKE_ARGS="O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"
           make $MAKE_ARGS gki_defconfig vendor/waipio_GKI.config vendor/xiaomi_GKI.config vendor/unicorn_GKI.config
-          scripts/config --file out/.config -d LTO_CLANG_FULL -e LTO_CLANG_THIN
           scripts/config --file out/.config --set-str LOCALVERSION "$LOCALVERSION_VAL"
           scripts/config --file out/.config -d LOCALVERSION_AUTO
           make $MAKE_ARGS olddefconfig
           export LOCALVERSION=""
-          make -j$(nproc) $MAKE_ARGS LDFLAGS_vmlinux="--thinlto-jobs=2" Image
+          make -j$(nproc) $MAKE_ARGS Image
           K_VER=$(cat out/include/config/kernel.release)
           echo "kernel_release=$K_VER" >> "$GITHUB_OUTPUT"
           echo "Kernel release: $K_VER"
