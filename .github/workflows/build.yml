@@ -1,0 +1,121 @@
+name: Build Unicorn Kernel (KSUN + SuSFS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_branch:
+        description: 'Nhánh kernel sm8450'
+        required: true
+        default: 'lineage-24.0-ksun-susfs'
+        type: choice
+        options:
+          - lineage-24.0-ksun-susfs
+          - lineage-23.2-ksun-susfs
+      ksu_branch:
+        description: 'Nhánh pershoot/KernelSU-Next'
+        required: true
+        default: 'dev-susfs'
+        type: choice
+        options:
+          - dev-susfs
+          - next-susfs
+          - dev-susfs-selinux_hide
+      localversion:
+        description: 'CONFIG_LOCALVERSION (ví dụ -gki, để trống giữ mặc định)'
+        required: false
+        default: ''
+        type: string
+  schedule:
+    # Tự kiểm tra commit mới của pershoot lúc 07:00 hàng ngày (giờ VN)
+    - cron: '0 0 * * *'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      KERNEL_REPO: https://github.com/hoainamvip/android_kernel_xiaomi_sm8450.git
+      KSU_REPO: https://github.com/pershoot/KernelSU-Next.git
+      KERNEL_BRANCH: ${{ inputs.kernel_branch || 'lineage-24.0-ksun-susfs' }}
+      KSU_BRANCH: ${{ inputs.ksu_branch || 'dev-susfs' }}
+
+    steps:
+      - name: Kiểm tra cập nhật mới
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          K_SHA=$(git ls-remote "$KERNEL_REPO" "refs/heads/$KERNEL_BRANCH" | cut -c1-7)
+          KSU_SHA=$(git ls-remote "$KSU_REPO" "refs/heads/$KSU_BRANCH" | cut -c1-7)
+          if [ -z "$K_SHA" ] || [ -z "$KSU_SHA" ]; then
+            echo "Không tìm thấy nhánh $KERNEL_BRANCH hoặc $KSU_BRANCH"
+            exit 1
+          fi
+          TAG="${KERNEL_BRANCH}-ksun-${KSU_SHA}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "k_sha=$K_SHA" >> "$GITHUB_OUTPUT"
+          echo "ksu_sha=$KSU_SHA" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "schedule" ] && gh release view "$TAG" >/dev/null 2>&1; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout khung AnyKernel3
+        if: steps.check.outputs.skip != 'true'
+        uses: actions/checkout@v4
+        with:
+          path: AnyKernel3
+
+      - name: Cài gói phụ trợ và Toolchain
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache cpio flex git \
+            libelf-dev libssl-dev lld llvm clang lz4 python3 python-is-python3 zip zstd \
+            gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
+
+      - name: Clone Kernel và pershoot/KernelSU-Next
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          git clone --depth=1 -b "$KERNEL_BRANCH" "$KERNEL_REPO" kernel
+          git clone -b "$KSU_BRANCH" "$KSU_REPO" kernel/KernelSU-Next
+          rm -rf kernel/drivers/kernelsu
+          ln -s ../KernelSU-Next/kernel kernel/drivers/kernelsu
+
+      - name: Biên dịch Kernel Image
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          cd kernel
+          MAKE_ARGS="O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"
+          make $MAKE_ARGS gki_defconfig vendor/waipio_GKI.config vendor/xiaomi_GKI.config vendor/unicorn_GKI.config
+          if [ -n "${{ inputs.localversion }}" ]; then
+            scripts/config --file out/.config --set-str LOCALVERSION "${{ inputs.localversion }}"
+            scripts/config --file out/.config -d LOCALVERSION_AUTO
+          fi
+          make -j$(nproc) $MAKE_ARGS Image
+          echo "Kernel release: $(cat out/include/config/kernel.release)"
+
+      - name: Đóng gói AnyKernel3.zip
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          cp kernel/out/arch/arm64/boot/Image AnyKernel3/Image
+          cd AnyKernel3
+          zip -r9 "../AnyKernel3-unicorn-${{ steps.check.outputs.tag }}.zip" * -x "*placeholder"
+
+      - name: Đẩy lên GitHub Releases
+        if: steps.check.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.check.outputs.tag }}"
+          ZIP="AnyKernel3-unicorn-${TAG}.zip"
+          NOTES="Kernel: ${KERNEL_BRANCH} (${{ steps.check.outputs.k_sha }}) | pershoot/KernelSU-Next: ${KSU_BRANCH} (${{ steps.check.outputs.ksu_sha }})"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" --clobber
+          else
+            gh release create "$TAG" "$ZIP" --title "Unicorn ${TAG}" --notes "$NOTES"
+          fi
+          
