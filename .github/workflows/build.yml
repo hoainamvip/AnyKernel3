@@ -59,7 +59,7 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "k_sha=$K_SHA" >> "$GITHUB_OUTPUT"
           echo "ksu_sha=$KSU_SHA" >> "$GITHUB_OUTPUT"
-          if [ "${{ github.event_name }}" = "schedule" ] && gh release view "$TAG" >/dev/null 2>&1; then
+          if [ "${{ github.event_name }}" = "schedule" ] && gh release view -R "$GITHUB_REPOSITORY" "$TAG" >/dev/null 2>&1; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
@@ -135,11 +135,11 @@ jobs:
             echo "- **KernelSU-Next:** \`pershoot/KernelSU-Next\` (\`${KSU_BRANCH}\` @ \`${{ steps.check.outputs.ksu_sha }}\`)"
             echo "- **Install:** Flash \`${ZIP_NAME}\` via custom recovery or a kernel flasher app"
           } > release_notes.md
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --title "LongQuyenPhong Kernel (${TAG})" --notes-file release_notes.md
-            gh release upload "$TAG" "$ZIP_NAME" --clobber
+          if gh release view -R "$GITHUB_REPOSITORY" "$TAG" >/dev/null 2>&1; then
+            gh release edit -R "$GITHUB_REPOSITORY" "$TAG" --title "LongQuyenPhong Kernel (${TAG})" --notes-file release_notes.md
+            gh release upload -R "$GITHUB_REPOSITORY" "$TAG" "$ZIP_NAME" --clobber
           else
-            gh release create "$TAG" "$ZIP_NAME" \
+            gh release create -R "$GITHUB_REPOSITORY" "$TAG" "$ZIP_NAME" \
               --title "LongQuyenPhong Kernel (${TAG})" \
               --notes-file release_notes.md
           fi
