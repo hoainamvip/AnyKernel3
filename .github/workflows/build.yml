@@ -36,4 +36,100 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      KERNEL_REPO: 
+      KERNEL_REPO: https://github.com/hoainamvip/android_kernel_xiaomi_sm8450.git
+      KSU_REPO: https://github.com/pershoot/KernelSU-Next.git
+      KERNEL_BRANCH: ${{ inputs.kernel_branch || 'lineage-24.0-ksun-susfs' }}
+      KSU_BRANCH: ${{ inputs.ksu_branch || 'dev-susfs' }}
+      LOCALVERSION_VAL: ${{ inputs.localversion || '-LongQuyenPhong-龙卷风' }}
+      ZIP_NAME: LongQuyenPhong-Kernel.zip
+
+    steps:
+      - name: Check for upstream updates
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          K_SHA=$(git ls-remote "$KERNEL_REPO" "refs/heads/$KERNEL_BRANCH" | cut -c1-7)
+          KSU_SHA=$(git ls-remote "$KSU_REPO" "refs/heads/$KSU_BRANCH" | cut -c1-7)
+          if [ -z "$K_SHA" ] || [ -z "$KSU_SHA" ]; then
+            echo "Branch not found: $KERNEL_BRANCH or $KSU_BRANCH"
+            exit 1
+          fi
+          TAG="${KERNEL_BRANCH}-${K_SHA}-ksun-${KSU_SHA}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "k_sha=$K_SHA" >> "$GITHUB_OUTPUT"
+          echo "ksu_sha=$KSU_SHA" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "schedule" ] && gh release view "$TAG" >/dev/null 2>&1; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout AnyKernel3 template
+        if: steps.check.outputs.skip != 'true'
+        uses: actions/checkout@v4
+        with:
+          path: AnyKernel3
+
+      - name: Install dependencies and toolchain
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache cpio flex git \
+            libelf-dev libssl-dev lld llvm clang lz4 python3 python-is-python3 zip zstd \
+            gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
+
+      - name: Clone kernel and pershoot/KernelSU-Next
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          git clone --depth=1 -b "$KERNEL_BRANCH" "$KERNEL_REPO" kernel
+          git clone -b "$KSU_BRANCH" "$KSU_REPO" kernel/KernelSU-Next
+          rm -rf kernel/drivers/kernelsu
+          ln -s ../KernelSU-Next/kernel kernel/drivers/kernelsu
+
+      - name: Compile kernel Image
+        id: build
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          cd kernel
+          MAKE_ARGS="O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"
+          make $MAKE_ARGS gki_defconfig vendor/waipio_GKI.config vendor/xiaomi_GKI.config vendor/unicorn_GKI.config
+          scripts/config --file out/.config --set-str LOCALVERSION "$LOCALVERSION_VAL"
+          scripts/config --file out/.config -d LOCALVERSION_AUTO
+          make $MAKE_ARGS olddefconfig
+          export LOCALVERSION=""
+          make -j$(nproc) $MAKE_ARGS Image
+          K_VER=$(cat out/include/config/kernel.release)
+          echo "kernel_release=$K_VER" >> "$GITHUB_OUTPUT"
+          echo "Kernel release: $K_VER"
+          grep UTS_VERSION out/include/generated/compile.h
+
+      - name: Package AnyKernel3 zip
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          cp kernel/out/arch/arm64/boot/Image AnyKernel3/Image
+          cd AnyKernel3
+          zip -r9 "../${ZIP_NAME}" * -x "*placeholder"
+
+      - name: Publish GitHub Release
+        if: steps.check.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.check.outputs.tag }}"
+          {
+            echo "## LongQuyenPhong Kernel - Xiaomi 12S Pro (unicorn)"
+            echo ""
+            echo "- **Kernel Version:** \`${{ steps.build.outputs.kernel_release }}\`"
+            echo "- **Kernel Branch:** \`${KERNEL_BRANCH}\` (\`${{ steps.check.outputs.k_sha }}\`)"
+            echo "- **KernelSU-Next:** \`pershoot/KernelSU-Next\` (\`${KSU_BRANCH}\` @ \`${{ steps.check.outputs.ksu_sha }}\`)"
+            echo "- **Install:** Flash \`${ZIP_NAME}\` via custom recovery or a kernel flasher app"
+          } > release_notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "LongQuyenPhong Kernel (${TAG})" --notes-file release_notes.md
+            gh release upload "$TAG" "$ZIP_NAME" --clobber
+          else
+            gh release create "$TAG" "$ZIP_NAME" \
+              --title "LongQuyenPhong Kernel (${TAG})" \
+              --notes-file release_notes.md
+          fi
