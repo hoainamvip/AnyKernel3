@@ -109,11 +109,6 @@ jobs:
           make $MAKE_ARGS olddefconfig
           export LOCALVERSION=""
           make -j$(nproc) $MAKE_ARGS LDFLAGS_vmlinux="--thinlto-jobs=2" Image
-          scripts/config --file out/.config --set-str LOCALVERSION "$LOCALVERSION_VAL"
-          scripts/config --file out/.config -d LOCALVERSION_AUTO
-          make $MAKE_ARGS olddefconfig
-          export LOCALVERSION=""
-          make -j$(nproc) $MAKE_ARGS Image
           K_VER=$(cat out/include/config/kernel.release)
           echo "kernel_release=$K_VER" >> "$GITHUB_OUTPUT"
           echo "Kernel release: $K_VER"
