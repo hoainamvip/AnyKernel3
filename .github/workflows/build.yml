@@ -79,15 +79,20 @@ jobs:
             libelf-dev libssl-dev lz4 python3 python-is-python3 zip zstd \
             gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
           CLANG_REV="r596125"
+          CLANG_TAG="android-17.0.0_r2"
+          URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/tags/${CLANG_TAG}/clang-${CLANG_REV}.tar.gz"
           mkdir -p "$HOME/clang"
-          for REF in main android-latest-release; do
-            URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/${REF}/clang-${CLANG_REV}.tar.gz"
-            if curl -fL --retry 3 -o /tmp/clang.tar.gz "$URL"; then
-              tar -xzf /tmp/clang.tar.gz -C "$HOME/clang"
-              rm -f /tmp/clang.tar.gz
-              break
-            fi
-          done
+          if curl -fL --retry 3 -o /tmp/clang.tar.gz "$URL"; then
+            tar -xzf /tmp/clang.tar.gz -C "$HOME/clang"
+            rm -f /tmp/clang.tar.gz
+          else
+            git clone --depth=1 --filter=blob:none --sparse -b "$CLANG_TAG" \
+              https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 "$HOME/clang-repo"
+            git -C "$HOME/clang-repo" sparse-checkout set "clang-${CLANG_REV}"
+            rm -rf "$HOME/clang"
+            mv "$HOME/clang-repo/clang-${CLANG_REV}" "$HOME/clang"
+            rm -rf "$HOME/clang-repo"
+          fi
           test -x "$HOME/clang/bin/clang"
           echo "$HOME/clang/bin" >> "$GITHUB_PATH"
           "$HOME/clang/bin/clang" --version
