@@ -42,6 +42,8 @@ jobs:
       KSU_BRANCH: ${{ inputs.ksu_branch || 'dev-susfs' }}
       LOCALVERSION_VAL: ${{ inputs.localversion || '-LongQuyenPhong-龙卷风' }}
       ZIP_NAME: LongQuyenPhong-Kernel.zip
+      KBUILD_BUILD_USER: hoainamvip
+      KBUILD_BUILD_HOST: LongQuyenPhong
 
     steps:
       - name: Check for upstream updates
@@ -138,7 +140,7 @@ jobs:
           K_VER=$(cat out/include/config/kernel.release)
           echo "kernel_release=$K_VER" >> "$GITHUB_OUTPUT"
           echo "Kernel release: $K_VER"
-          grep UTS_VERSION out/include/generated/compile.h
+          grep -E "UTS_VERSION|LINUX_COMPILE_" out/include/generated/compile.h
 
       - name: Package AnyKernel3 zip
         if: steps.check.outputs.skip != 'true'
