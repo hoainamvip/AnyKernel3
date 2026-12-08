@@ -122,10 +122,17 @@ jobs:
           cd kernel
           MAKE_ARGS="O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"
           make $MAKE_ARGS gki_defconfig vendor/waipio_GKI.config vendor/xiaomi_GKI.config vendor/unicorn_GKI.config
-          scripts/config --file out/.config --set-str LOCALVERSION "$LOCALVERSION_VAL"
-          scripts/config --file out/.config -d LOCALVERSION_AUTO
+          touch .scmversion out/.scmversion
+          scripts/config --file out/.config \
+            --set-str LOCALVERSION "$LOCALVERSION_VAL" \
+            -e LOCALVERSION_AUTO \
+            -e MODULE_SCMVERSION \
+            -d DEBUG_FS \
+            -d PAGE_OWNER \
+            -d PAGE_PINNER \
+            -d IPC_LOGGING
           make $MAKE_ARGS olddefconfig
-          grep -E "^CONFIG_(LTO_CLANG_FULL|CFI_CLANG|CFI_CLANG_SHADOW|SHADOW_CALL_STACK|MODVERSIONS)=" out/.config
+          grep -E "^(# )?CONFIG_(LTO_CLANG_FULL|CFI_CLANG|CFI_CLANG_SHADOW|SHADOW_CALL_STACK|MODVERSIONS|MODULE_SCMVERSION|DEBUG_FS|PAGE_OWNER|PAGE_PINNER)[= ]" out/.config
           export LOCALVERSION=""
           make -j$(nproc) $MAKE_ARGS Image
           K_VER=$(cat out/include/config/kernel.release)
