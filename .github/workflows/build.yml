@@ -76,8 +76,22 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache cpio flex git \
-            libelf-dev libssl-dev lld llvm clang lz4 python3 python-is-python3 zip zstd \
+            libelf-dev libssl-dev lz4 python3 python-is-python3 zip zstd \
             gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
+          CLANG_REV="r596125"
+          mkdir -p "$HOME/clang"
+          for REF in main android-latest-release; do
+            URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/${REF}/clang-${CLANG_REV}.tar.gz"
+            if curl -fL --retry 3 -o /tmp/clang.tar.gz "$URL"; then
+              tar -xzf /tmp/clang.tar.gz -C "$HOME/clang"
+              rm -f /tmp/clang.tar.gz
+              break
+            fi
+          done
+          test -x "$HOME/clang/bin/clang"
+          echo "$HOME/clang/bin" >> "$GITHUB_PATH"
+          "$HOME/clang/bin/clang" --version
+          "$HOME/clang/bin/ld.lld" --version
 
       - name: Clone kernel and pershoot/KernelSU-Next
         if: steps.check.outputs.skip != 'true'
@@ -106,6 +120,7 @@ jobs:
           scripts/config --file out/.config --set-str LOCALVERSION "$LOCALVERSION_VAL"
           scripts/config --file out/.config -d LOCALVERSION_AUTO
           make $MAKE_ARGS olddefconfig
+          grep -E "^CONFIG_(LTO_CLANG_FULL|CFI_CLANG|CFI_CLANG_SHADOW|SHADOW_CALL_STACK|MODVERSIONS)=" out/.config
           export LOCALVERSION=""
           make -j$(nproc) $MAKE_ARGS Image
           K_VER=$(cat out/include/config/kernel.release)
