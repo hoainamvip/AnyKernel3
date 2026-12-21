@@ -23,7 +23,7 @@ on:
       localversion:
         description: 'CONFIG_LOCALVERSION (no spaces or |)'
         required: false
-        default: '-LongQuyenPhong-龙卷风'
+        default: '-LongQuyenPhong'
         type: string
   schedule:
     # Check daily for upstream pershoot commits at 00:00 UTC (07:00 ICT)
@@ -40,7 +40,7 @@ jobs:
       KSU_REPO: https://github.com/pershoot/KernelSU-Next.git
       KERNEL_BRANCH: ${{ inputs.kernel_branch || 'lineage-24.0-ksun-susfs' }}
       KSU_BRANCH: ${{ inputs.ksu_branch || 'dev-susfs' }}
-      LOCALVERSION_VAL: ${{ inputs.localversion || '-LongQuyenPhong-龙卷风' }}
+      LOCALVERSION_VAL: ${{ inputs.localversion || '-LongQuyenPhong' }}
       ZIP_NAME: LongQuyenPhong-Kernel.zip
       KBUILD_BUILD_USER: hoainamvip
       KBUILD_BUILD_HOST: LongQuyenPhong
