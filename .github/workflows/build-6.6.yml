@@ -133,6 +133,7 @@ jobs:
             --set-str LOCALVERSION "$LOCALVERSION_VAL" \
             -d LOCALVERSION_AUTO \
             -d WERROR \
+            -d UAPI_HEADER_TEST \
             -d TRIM_UNUSED_KSYMS \
             -e MODULE_SCMVERSION \
             -e MODVERSIONS \
