@@ -1,0 +1,189 @@
+name: Build LongQuyenPhong Kernel 6.6 (KSUN + SuSFS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_branch:
+        description: 'sm8450-6.6 kernel branch'
+        required: true
+        default: 'lineage-24.0-6.6-ksun-susfs'
+        type: choice
+        options:
+          - lineage-24.0-6.6-ksun-susfs
+      ksu_branch:
+        description: 'pershoot/KernelSU-Next branch'
+        required: true
+        default: 'dev-susfs'
+        type: choice
+        options:
+          - dev-susfs
+          - next-susfs
+          - dev-susfs-selinux_hide
+      localversion:
+        description: 'CONFIG_LOCALVERSION (keep -4k suffix, no spaces or |)'
+        required: false
+        default: '-android15-8-LongQuyenPhong-4k'
+        type: string
+  schedule:
+    # Check daily for upstream kernel / pershoot updates at 00:15 UTC (07:15 ICT)
+    - cron: '15 0 * * *'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      KERNEL_REPO: https://github.com/hoainamvip/android_kernel_xiaomi_sm8450-6.6.git
+      KSU_REPO: https://github.com/pershoot/KernelSU-Next.git
+      KERNEL_BRANCH: ${{ inputs.kernel_branch || 'lineage-24.0-6.6-ksun-susfs' }}
+      KSU_BRANCH: ${{ inputs.ksu_branch || 'dev-susfs' }}
+      LOCALVERSION_VAL: ${{ inputs.localversion || '-android15-8-LongQuyenPhong-4k' }}
+      ZIP_NAME: LongQuyenPhong-Kernel-6.6.zip
+      KBUILD_BUILD_USER: hoainamvip
+      KBUILD_BUILD_HOST: LongQuyenPhong
+
+    steps:
+      - name: Check for upstream updates
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          K_SHA=$(git ls-remote "$KERNEL_REPO" "refs/heads/$KERNEL_BRANCH" | cut -c1-7)
+          KSU_SHA=$(git ls-remote "$KSU_REPO" "refs/heads/$KSU_BRANCH" | cut -c1-7)
+          if [ -z "$K_SHA" ] || [ -z "$KSU_SHA" ]; then
+            echo "Branch not found: $KERNEL_BRANCH or $KSU_BRANCH"
+            exit 1
+          fi
+          TAG="6.6-${KERNEL_BRANCH}-${K_SHA}-ksun-${KSU_SHA}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "k_sha=$K_SHA" >> "$GITHUB_OUTPUT"
+          echo "ksu_sha=$KSU_SHA" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "schedule" ] && gh release view -R "$GITHUB_REPOSITORY" "$TAG" >/dev/null 2>&1; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout AnyKernel3 template
+        if: steps.check.outputs.skip != 'true'
+        uses: actions/checkout@v4
+        with:
+          path: AnyKernel3
+
+      - name: Install dependencies and AOSP Clang r510928
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache cpio dwarves flex git \
+            libelf-dev libssl-dev lz4 pkg-config python3 python-is-python3 rsync zip zstd \
+            gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
+          CLANG_REV="r510928"
+          mkdir -p "$HOME/clang"
+          DOWNLOADED=0
+          for CLANG_TAG in android-15.0.0_r1 main-kernel-build-2024; do
+            URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/tags/${CLANG_TAG}/clang-${CLANG_REV}.tar.gz"
+            if curl -fL --retry 3 -o /tmp/clang.tar.gz "$URL"; then
+              tar -xzf /tmp/clang.tar.gz -C "$HOME/clang"
+              rm -f /tmp/clang.tar.gz
+              DOWNLOADED=1
+              break
+            fi
+          done
+          if [ "$DOWNLOADED" -eq 0 ]; then
+            git clone --depth=1 --filter=blob:none --sparse -b android-15.0.0_r1 \
+              https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 "$HOME/clang-repo"
+            git -C "$HOME/clang-repo" sparse-checkout set "clang-${CLANG_REV}"
+            rm -rf "$HOME/clang"
+            mv "$HOME/clang-repo/clang-${CLANG_REV}" "$HOME/clang"
+            rm -rf "$HOME/clang-repo"
+          fi
+          test -x "$HOME/clang/bin/clang"
+          echo "$HOME/clang/bin" >> "$GITHUB_PATH"
+          "$HOME/clang/bin/clang" --version
+          "$HOME/clang/bin/ld.lld" --version
+
+      - name: Clone kernel 6.6 and pershoot/KernelSU-Next
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          git clone --depth=1 -b "$KERNEL_BRANCH" "$KERNEL_REPO" kernel
+          git clone -b "$KSU_BRANCH" "$KSU_REPO" kernel/KernelSU-Next
+          rm -rf kernel/drivers/kernelsu
+          ln -s ../KernelSU-Next/kernel kernel/drivers/kernelsu
+
+      - name: Add swap space for LTO link
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          sudo fallocate -l 16G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          free -h
+
+      - name: Compile GKI 6.6 kernel Image
+        id: build
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          cd kernel
+          MAKE_ARGS="O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"
+          make $MAKE_ARGS gki_defconfig
+          touch .scmversion out/.scmversion
+          scripts/config --file out/.config \
+            --set-str LOCALVERSION "$LOCALVERSION_VAL" \
+            -d LOCALVERSION_AUTO \
+            -d WERROR \
+            -d TRIM_UNUSED_KSYMS \
+            -e MODULE_SCMVERSION \
+            -e MODVERSIONS \
+            -e KSU \
+            -e KSU_SUSFS \
+            -e KSU_SUSFS_SUS_PATH \
+            -e KSU_SUSFS_SUS_MOUNT \
+            -e KSU_SUSFS_SUS_KSTAT \
+            -e KSU_SUSFS_SPOOF_UNAME \
+            -e KSU_SUSFS_ENABLE_LOG \
+            -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+            -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
+            -e KSU_SUSFS_OPEN_REDIRECT \
+            -e KSU_SUSFS_SUS_MAP \
+            -e KSU_SUSFS_PRIORITY_UID_FILTER
+          make $MAKE_ARGS olddefconfig
+          grep -E "^(# )?CONFIG_(LOCALVERSION|LTO_CLANG_FULL|LTO_CLANG_THIN|CFI_CLANG|SHADOW_CALL_STACK|MODVERSIONS|MODULE_SCMVERSION|TRIM_UNUSED_KSYMS|DEBUG_FS|KSU|KSU_SUSFS)[= ]" out/.config
+          export LOCALVERSION=""
+          make -j$(nproc) $MAKE_ARGS Image
+          K_VER=$(cat out/include/config/kernel.release)
+          echo "kernel_release=$K_VER" >> "$GITHUB_OUTPUT"
+          echo "Kernel release: $K_VER"
+          grep -E "UTS_VERSION|LINUX_COMPILE_" out/include/generated/compile.h
+
+      - name: Package AnyKernel3 zip
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          cp kernel/out/arch/arm64/boot/Image AnyKernel3/Image
+          sed -i 's|^kernel.string=.*|kernel.string=Unicorn PixelOS 17 - 6.6 (KSUN + SuSFS)|' AnyKernel3/anykernel.sh
+          cd AnyKernel3
+          zip -r9 "../${ZIP_NAME}" * -x "*placeholder" ".git*" ".github*"
+
+      - name: Publish GitHub Release
+        if: steps.check.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.check.outputs.tag }}"
+          {
+            echo "## LongQuyenPhong Kernel 6.6 - Xiaomi 12S Pro (unicorn)"
+            echo ""
+            echo "- **Kernel Version:** \`${{ steps.build.outputs.kernel_release }}\`"
+            echo "- **Kernel Branch:** \`${KERNEL_BRANCH}\` (\`${{ steps.check.outputs.k_sha }}\`)"
+            echo "- **KernelSU-Next:** \`pershoot/KernelSU-Next\` (\`${KSU_BRANCH}\` @ \`${{ steps.check.outputs.ksu_sha }}\`)"
+            echo "- **Install:** Flash \`${ZIP_NAME}\` via custom recovery or a kernel flasher app"
+          } > release_notes.md
+          if gh release view -R "$GITHUB_REPOSITORY" "$TAG" >/dev/null 2>&1; then
+            gh release edit -R "$GITHUB_REPOSITORY" "$TAG" --title "LongQuyenPhong Kernel 6.6" --notes-file release_notes.md
+            gh release upload -R "$GITHUB_REPOSITORY" "$TAG" "$ZIP_NAME" --clobber
+          else
+            gh release create -R "$GITHUB_REPOSITORY" "$TAG" "$ZIP_NAME" \
+              --title "LongQuyenPhong Kernel 6.6" \
+              --notes-file release_notes.md
+          fi
