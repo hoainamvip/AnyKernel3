@@ -22,7 +22,7 @@ on:
       localversion:
         description: 'CONFIG_LOCALVERSION (keep -4k suffix, no spaces or |)'
         required: false
-        default: '-android15-8-LongQuyenPhong-4k'
+        default: '-LongQuyenPhong'
         type: string
   schedule:
     # Check daily for upstream kernel / pershoot updates at 00:15 UTC (07:15 ICT)
@@ -39,7 +39,7 @@ jobs:
       KSU_REPO: https://github.com/pershoot/KernelSU-Next.git
       KERNEL_BRANCH: ${{ inputs.kernel_branch || 'lineage-24.0-6.6-ksun-susfs' }}
       KSU_BRANCH: ${{ inputs.ksu_branch || 'dev-susfs' }}
-      LOCALVERSION_VAL: ${{ inputs.localversion || '-android15-8-LongQuyenPhong-4k' }}
+      LOCALVERSION_VAL: ${{ inputs.localversion || '-LongQuyenPhong' }}
       ZIP_NAME: LongQuyenPhong-Kernel-6.6.zip
       KBUILD_BUILD_USER: hoainamvip
       KBUILD_BUILD_HOST: LongQuyenPhong
